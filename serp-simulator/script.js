@@ -252,7 +252,7 @@ let seed = 689;
 let probability = 15;
 let storm = 30;
 let frames = build(seed, probability, storm);
-let index = 0;
+let index = Math.max(0, frames.findIndex(f => f.phase === 'decision' && f.reject) - 1);
 /** @type {{key: keyof Sample, label: string}[]} */
 const metrics = [
 	{ key: 'suspect', label: 'Подозрительные' }, { key: 'bad', label: 'Отравлено' }, { key: 'fp', label: 'Лишние перепроверки' },
