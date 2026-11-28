@@ -1,11 +1,12 @@
-name: Deploy SERP Simulator
+name: Deploy Pages
 
 on:
   push:
     branches: [main]
     paths:
       - 'serp-simulator/**'
-      - '.github/workflows/deploy-serp-simulator.yml'
+      - 'clickhouse-codec-tests/**'
+      - '.github/workflows/deploy-pages.yml'
   workflow_dispatch:
 
 permissions:
@@ -30,10 +31,15 @@ jobs:
 
       - uses: actions/configure-pages@v5
 
-      - name: Prepare static files
+      - name: Collect static pages
         run: |
-          mkdir -p _site/serp-simulator
-          cp serp-simulator/index.html serp-simulator/style.css serp-simulator/script.js _site/serp-simulator/
+          mkdir -p _site
+          for dir in */; do
+            if [ -f "${dir}index.html" ]; then
+              cp -r "$dir" _site/
+            fi
+          done
+          find _site -maxdepth 2 -name index.html
 
       - uses: actions/upload-pages-artifact@v4
         with:
