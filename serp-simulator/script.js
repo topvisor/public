@@ -30,6 +30,39 @@ const rng = (initial) => {
 	};
 };
 
+/** Count domain occurrences, preserving duplicate search results.
+ * @param {string[]} domains @returns {Map<string, number>}
+ */
+const countByDomain = domains => {
+	const counts = new Map();
+	for (const domain of domains) counts.set(domain, (counts.get(domain) ?? 0) + 1);
+	return counts;
+};
+
+/** Count multiset intersection, without using search result positions.
+ * @param {string[]} previousDomains @param {Map<string, number>} counts @returns {number}
+ */
+const countMatches = (previousDomains, counts) => {
+	let matches = 0;
+	for (const [domain, count] of countByDomain(previousDomains)) {
+		matches += Math.min(count, counts.get(domain) ?? 0);
+	}
+	return matches;
+};
+
+/** Compare a previous SERP to the current SERP using the age-adjusted threshold.
+ * @param {string[]} previousDomains @param {Map<string, number>} currentCounts @param {number} age
+ * @returns {{n: number, matches: number, score: number, threshold: number, reject: boolean}}
+ */
+const compareDomains = (previousDomains, currentCounts, age) => {
+	const n = previousDomains.length;
+	const matches = countMatches(previousDomains, currentCounts);
+	const score = n ? 100 * matches / n : (currentCounts.size ? 0 : 100);
+	const threshold = 50 - Math.min(.7 * age, 25);
+	const reject = n ? 1000 * matches <= n * (500 - Math.min(7 * age, 250)) : currentCounts.size > 0;
+	return { n, matches, score, threshold, reject };
+};
+
 /** Generate the original simulator's deterministic, synthetic SERP scenario.
  * @param {number} seed @param {number} probability @param {number} storm @returns {Frame[]}
  */
@@ -90,13 +123,10 @@ const build = (seed, probability, storm) => {
 	for (let day = 1; frames.length < LIMIT; day++) {
 		const randomBad = primary() < probability / 100;
 		const raw = make(day, day <= 3 || (day > 4 && randomBad));
+		const currentCounts = countByDomain(raw.domains);
 		const comparisons = hist.map(h => {
-			const n = h.domains.length;
 			const age = day - h.day;
-			const matches = h.domains.filter(d => raw.domains.includes(d)).length;
-			const score = 100 * matches / n;
-			const threshold = 50 - Math.min(.7 * age, 25);
-			return { day: h.day, date: dateLabel(h.day, true), age, n, matches, score, threshold, reject: 1000 * matches <= n * (500 - Math.min(7 * age, 250)) };
+			return { day: h.day, date: dateLabel(h.day, true), age, ...compareDomains(h.domains, currentCounts, age) };
 		});
 		const failures = comparisons.filter(c => c.reject).length;
 		const passed = comparisons.length - failures;
@@ -188,12 +218,21 @@ const paintColumn = (c, j, view, motion) => {
 	c.lights.forEach((light, i) => node('circle', { cx: x + 87 + i * 15, cy: 45, r: 5.5, fill: COLORS[light] }, header));
 	if (shifting) animate(header, motion);
 	const current = view.columns[3];
-	const historical = view.hist.flatMap(h => h.domains);
+	const availableCounts = j === 3 ? new Map() : countByDomain(current?.domains ?? []);
+	if (j === 3) {
+		for (const h of view.hist) {
+			for (const [domain, count] of countByDomain(h.domains)) {
+				availableCounts.set(domain, Math.max(count, availableCounts.get(domain) ?? 0));
+			}
+		}
+	}
 	c.domains.forEach((domain, i) => {
 		const y = 58 + i * 24;
 		const row = node('g', {}, group);
-		const match = view.comparing && (j === 3 ? historical.includes(domain) : current.domains.includes(domain));
-		const missing = view.comparing && j < 3 && !current.domains.includes(domain);
+		const available = availableCounts.get(domain) ?? 0;
+		const match = view.comparing && available > 0;
+		if (match) availableCounts.set(domain, available - 1);
+		const missing = view.comparing && j < 3 && !match;
 		const color = match ? '#16a34a' : missing ? '#e68a20' : '#929292';
 		node('rect', { x: x + 10, y, width: 100, height: 21, rx: 4, fill: color, 'fill-opacity': match || missing ? .16 : .14,
 			stroke: color, 'stroke-opacity': match || missing ? .65 : .2 }, row);
